@@ -65,5 +65,6 @@ def test_train_supports_phase_dataset_prefix(tmp_path):
     assert saved["dataset_prefix"] == "phase_"
     assert saved["label_to_id"] == {"down": 0, "up": 1}
     assert saved["class_weighting"] is True
+    assert saved["test_metrics"] is None
     assert saved["class_weights"]["down"] == pytest.approx(2 / 3)
     assert saved["class_weights"]["up"] == pytest.approx(2.0)

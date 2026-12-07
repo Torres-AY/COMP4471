@@ -33,6 +33,29 @@ After building annotated phase windows, train the Kaggle phase classifier with:
   --checkpoint checkpoints/kaggle_phase_gru_best.pt
 ```
 
+To compare a transition-aware three-class GRU with the binary down/up model,
+build a separate dataset without ignoring transition:
+
+```bash
+.venv/bin/python -m exercise_rep_counter.features.build_phase_windows \
+  --manifest data/metadata/kaggle_processed_manifest.csv \
+  --annotations data/annotations/kaggle_phases.csv \
+  --output-root data/processed/kaggle_gru3_w30_s1 \
+  --window-length 30 \
+  --stride 1
+
+.venv/bin/python -m exercise_rep_counter.training.train \
+  --data-root data/processed/kaggle_gru3_w30_s1 \
+  --dataset-prefix phase_ \
+  --checkpoint checkpoints/kaggle_gru3_w30.pt \
+  --window-length 30 \
+  --class-weighting
+```
+
+Training selects the checkpoint using validation metrics and does not evaluate
+the test split by default. To explicitly run test classification metrics after
+the experiment is finalized, pass `--evaluate-test`.
+
 For a binary down/up classifier, build a separate dataset that excludes
 transition-labeled window centers:
 
@@ -54,8 +77,16 @@ transition-labeled window centers:
 .venv/bin/python -m exercise_rep_counter.counting.evaluate \
   --data-root data/processed/kaggle_downup_w30_s1 \
   --checkpoint checkpoints/kaggle_downup_gru_w30.pt \
-  --split validation
+  --split validation \
+  --min-stable-frames 7
 ```
+
+Count evaluation reports annotated and predicted rep-completion frames, event
+matches within a configurable tolerance, missed events, and extra predictions.
+Use validation results to choose the stability setting; evaluate the test split
+only after that choice is fixed. For example, set
+`--event-tolerance-frames 15` to match predicted completion frames within 15
+frames of an annotated up-phase end.
 
 ## 1. Final project objective
 

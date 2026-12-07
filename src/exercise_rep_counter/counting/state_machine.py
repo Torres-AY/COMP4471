@@ -1,12 +1,12 @@
-"""Convert binary up/down phase predictions into repetition counts."""
+"""Convert up/down/transition phase predictions into repetition counts."""
 
 from collections.abc import Iterable
 
 
-def count_repetitions(
+def repetition_event_indices(
     phases: Iterable[str], min_stable_frames: int = 3
-) -> int:
-    """Count stable down-to-up cycles in a sequence of phase predictions."""
+) -> list[int]:
+    """Return prediction indices where stable down-to-up cycles complete."""
 
     if min_stable_frames <= 0:
         raise ValueError("min_stable_frames must be positive")
@@ -15,11 +15,17 @@ def count_repetitions(
     candidate_frames = 0
     stable_phase: str | None = None
     saw_down = False
-    repetitions = 0
+    events: list[int] = []
 
-    for phase in phases:
+    for index, phase in enumerate(phases):
+        if phase == "transition":
+            candidate = None
+            candidate_frames = 0
+            continue
         if phase not in {"down", "up"}:
-            raise ValueError(f"Unknown phase {phase!r}; expected 'down' or 'up'")
+            raise ValueError(
+                f"Unknown phase {phase!r}; expected 'down', 'up', or 'transition'"
+            )
         if phase == candidate:
             candidate_frames += 1
         else:
@@ -32,7 +38,15 @@ def count_repetitions(
         if stable_phase == "down":
             saw_down = True
         elif saw_down:
-            repetitions += 1
+            events.append(index)
             saw_down = False
 
-    return repetitions
+    return events
+
+
+def count_repetitions(
+    phases: Iterable[str], min_stable_frames: int = 3
+) -> int:
+    """Count stable down-to-up cycles, ignoring transition predictions."""
+
+    return len(repetition_event_indices(phases, min_stable_frames))

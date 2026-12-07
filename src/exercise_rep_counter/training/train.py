@@ -67,6 +67,7 @@ def train(
     device: str | None = None,
     dataset_prefix: str = "",
     class_weighting: bool = False,
+    evaluate_test: bool = False,
 ) -> dict[str, float]:
     """Train a GRU and save the checkpoint with best validation macro-F1."""
 
@@ -74,20 +75,24 @@ def train(
     root = Path(data_root)
     train_path = root / f"{dataset_prefix}train_w{window_length}.npz"
     validation_path = root / f"{dataset_prefix}validation_w{window_length}.npz"
-    test_path = root / f"{dataset_prefix}test_w{window_length}.npz"
     label_to_id = {
         label: index for index, label in enumerate(labels_from_archive(train_path))
     }
     train_data = WindowDataset(train_path, label_to_id)
     validation_data = WindowDataset(validation_path, label_to_id)
-    test_data = WindowDataset(test_path, label_to_id)
-    if not len(train_data) or not len(validation_data) or not len(test_data):
-        raise ValueError("Train, validation, and test datasets must all be non-empty")
+    if not len(train_data) or not len(validation_data):
+        raise ValueError("Train and validation datasets must both be non-empty")
 
     selected_device = torch.device(device or ("cuda" if torch.cuda.is_available() else "cpu"))
     train_loader = DataLoader(train_data, batch_size=batch_size, shuffle=True)
     validation_loader = DataLoader(validation_data, batch_size=batch_size)
-    test_loader = DataLoader(test_data, batch_size=batch_size)
+    test_loader = None
+    if evaluate_test:
+        test_path = root / f"{dataset_prefix}test_w{window_length}.npz"
+        test_data = WindowDataset(test_path, label_to_id)
+        if not len(test_data):
+            raise ValueError("Test dataset must be non-empty when test evaluation is enabled")
+        test_loader = DataLoader(test_data, batch_size=batch_size)
     model = GRUClassifier(
         input_dim=train_data.features.shape[-1],
         num_classes=len(label_to_id),
@@ -132,7 +137,11 @@ def train(
     if best_state is None:
         raise RuntimeError("Training did not produce a validation checkpoint")
     model.load_state_dict(best_state)
-    test_metrics = evaluate(model, test_loader, criterion, selected_device)
+    test_metrics = (
+        evaluate(model, test_loader, criterion, selected_device)
+        if test_loader is not None
+        else None
+    )
     destination = Path(checkpoint_path)
     destination.parent.mkdir(parents=True, exist_ok=True)
     torch.save(
@@ -149,7 +158,7 @@ def train(
         },
         destination,
     )
-    return test_metrics
+    return best_validation
 
 
 def main() -> None:
@@ -164,6 +173,11 @@ def main() -> None:
     parser.add_argument("--window-length", type=int, default=60)
     parser.add_argument("--dataset-prefix", default="")
     parser.add_argument("--class-weighting", action="store_true")
+    parser.add_argument(
+        "--evaluate-test",
+        action="store_true",
+        help="Evaluate the held-out test split after training; otherwise leave it untouched",
+    )
     parser.add_argument("--epochs", type=int, default=30)
     parser.add_argument("--batch-size", type=int, default=32)
     parser.add_argument("--learning-rate", type=float, default=1e-3)
