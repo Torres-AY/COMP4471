@@ -5,6 +5,7 @@ from pathlib import Path
 import numpy as np
 
 from exercise_rep_counter.annotation.phase_csv import labels_for_video, read_phase_intervals
+from exercise_rep_counter.config import PHASE_LABELS
 from exercise_rep_counter.data.manifest import read_manifest
 from .mediapipe import load_engineered_features
 from .preprocessing import FeatureNormalizer
@@ -16,9 +17,14 @@ def build_phase_windows(
     annotations_path: str | Path,
     window_length: int = 60,
     stride: int = 5,
+    ignored_phases: set[str] | None = None,
 ) -> tuple[dict[str, WindowDataset], FeatureNormalizer]:
     """Build train/validation/test phase datasets from annotated videos."""
 
+    ignored = ignored_phases or set()
+    unknown_phases = ignored - set(PHASE_LABELS)
+    if unknown_phases:
+        raise ValueError(f"Unknown ignored phases: {sorted(unknown_phases)}")
     records = read_manifest(manifest_path)
     intervals = read_phase_intervals(annotations_path)
     if any(not record.split for record in records):
@@ -36,7 +42,11 @@ def build_phase_windows(
         windows, centers = _windows(features, window_length, stride)
         phases, repetitions = labels_for_video(intervals, record.sample_id, len(features))
         valid = np.array(
-            [phases[center] is not None for center in centers], dtype=bool
+            [
+                phases[center] is not None and phases[center] not in ignored
+                for center in centers
+            ],
+            dtype=bool,
         )
         windows = windows[valid]
         centers = centers[valid]

@@ -23,6 +23,40 @@ Git. Run the smoke tests with:
 .venv/bin/python -m pytest -q
 ```
 
+After building annotated phase windows, train the Kaggle phase classifier with:
+
+```bash
+.venv/bin/python -m exercise_rep_counter.training.train \
+  --data-root data/processed/kaggle \
+  --dataset-prefix phase_ \
+  --class-weighting \
+  --checkpoint checkpoints/kaggle_phase_gru_best.pt
+```
+
+For a binary down/up classifier, build a separate dataset that excludes
+transition-labeled window centers:
+
+```bash
+.venv/bin/python -m exercise_rep_counter.features.build_phase_windows \
+  --manifest data/metadata/kaggle_processed_manifest.csv \
+  --annotations data/annotations/kaggle_phases.csv \
+  --output-root data/processed/kaggle_downup_w30_s1 \
+  --window-length 30 \
+  --stride 1 \
+  --ignore-phase transition
+
+.venv/bin/python -m exercise_rep_counter.training.train \
+  --data-root data/processed/kaggle_downup_w30_s1 \
+  --dataset-prefix phase_ \
+  --checkpoint checkpoints/kaggle_downup_gru_w30.pt \
+  --window-length 30
+
+.venv/bin/python -m exercise_rep_counter.counting.evaluate \
+  --data-root data/processed/kaggle_downup_w30_s1 \
+  --checkpoint checkpoints/kaggle_downup_gru_w30.pt \
+  --split validation
+```
+
 ## 1. Final project objective
 
 Build a real-time webcam system that:

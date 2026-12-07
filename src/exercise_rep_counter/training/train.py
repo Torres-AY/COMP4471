@@ -1,4 +1,4 @@
-"""Train and evaluate the initial UI-PRMD GRU classifier."""
+"""Train and evaluate a GRU classifier on temporal feature windows."""
 
 import argparse
 import json
@@ -65,14 +65,16 @@ def train(
     learning_rate: float = 1e-3,
     seed: int = 42,
     device: str | None = None,
+    dataset_prefix: str = "",
+    class_weighting: bool = False,
 ) -> dict[str, float]:
     """Train a GRU and save the checkpoint with best validation macro-F1."""
 
     set_seed(seed)
     root = Path(data_root)
-    train_path = root / f"train_w{window_length}.npz"
-    validation_path = root / f"validation_w{window_length}.npz"
-    test_path = root / f"test_w{window_length}.npz"
+    train_path = root / f"{dataset_prefix}train_w{window_length}.npz"
+    validation_path = root / f"{dataset_prefix}validation_w{window_length}.npz"
+    test_path = root / f"{dataset_prefix}test_w{window_length}.npz"
     label_to_id = {
         label: index for index, label in enumerate(labels_from_archive(train_path))
     }
@@ -90,7 +92,22 @@ def train(
         input_dim=train_data.features.shape[-1],
         num_classes=len(label_to_id),
     ).to(selected_device)
-    criterion = nn.CrossEntropyLoss()
+    class_weights = None
+    criterion_weights = None
+    if class_weighting:
+        counts = torch.bincount(
+            train_data.labels, minlength=len(label_to_id)
+        ).to(dtype=torch.float32)
+        criterion_weights = counts.sum() / (len(label_to_id) * counts)
+        class_weights = {
+            label: float(criterion_weights[index])
+            for label, index in label_to_id.items()
+        }
+    criterion = nn.CrossEntropyLoss(
+        weight=criterion_weights.to(selected_device)
+        if criterion_weights is not None
+        else None
+    )
     optimizer = torch.optim.Adam(model.parameters(), lr=learning_rate)
     best_f1 = -1.0
     best_state: dict[str, torch.Tensor] | None = None
@@ -124,6 +141,9 @@ def train(
             "label_to_id": label_to_id,
             "input_dim": train_data.features.shape[-1],
             "window_length": window_length,
+            "dataset_prefix": dataset_prefix,
+            "class_weighting": class_weighting,
+            "class_weights": class_weights,
             "validation_metrics": best_validation,
             "test_metrics": test_metrics,
         },
@@ -142,6 +162,8 @@ def main() -> None:
         default=Path("checkpoints/uiprmd_gru_best.pt"),
     )
     parser.add_argument("--window-length", type=int, default=60)
+    parser.add_argument("--dataset-prefix", default="")
+    parser.add_argument("--class-weighting", action="store_true")
     parser.add_argument("--epochs", type=int, default=30)
     parser.add_argument("--batch-size", type=int, default=32)
     parser.add_argument("--learning-rate", type=float, default=1e-3)
